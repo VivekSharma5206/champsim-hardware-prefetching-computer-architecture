@@ -1,0 +1,322 @@
+diff --git a/inc/cache_stats.h b/inc/cache_stats.h
+index 6505202..09e24a7 100644
+--- a/inc/cache_stats.h
++++ b/inc/cache_stats.h
+@@ -17,6 +17,7 @@ struct cache_stats {
+   uint64_t pf_useful = 0;
+   uint64_t pf_useless = 0;
+   uint64_t pf_fill = 0;
++  uint64_t pf_late = 0;
+ 
+   champsim::stats::event_counter<std::pair<access_type, std::remove_cv_t<decltype(NUM_CPUS)>>> hits = {};
+   champsim::stats::event_counter<std::pair<access_type, std::remove_cv_t<decltype(NUM_CPUS)>>> misses = {};
+diff --git a/prefetcher/fdp_ip_stride/fdp_ip_stride.cc b/prefetcher/fdp_ip_stride/fdp_ip_stride.cc
+new file mode 100644
+index 0000000..36136d3
+--- /dev/null
++++ b/prefetcher/fdp_ip_stride/fdp_ip_stride.cc
+@@ -0,0 +1,188 @@
++#include "fdp_ip_stride.h"
++
++#include <algorithm>
++#include <cassert>
++#include <cstdio>
++#include <cstdlib>
++
++#include "cache.h"
++
++namespace
++{
++// level histogram over sampling intervals, written at exit if FDP_OUT is set
++struct fdp_report {
++  unsigned long long hist[5] = {};
++  unsigned long long intervals = 0, up = 0, down = 0;
++  unsigned long long page_stops = 0, issued = 0;
++  ~fdp_report()
++  {
++    if (const char* p = std::getenv("FDP_OUT")) {
++      if (std::FILE* f = std::fopen(p, "w")) {
++        std::fprintf(f, "intervals=%llu up=%llu down=%llu level_hist=%llu,%llu,%llu,%llu,%llu\n", intervals, up, down, hist[0], hist[1], hist[2], hist[3],
++                     hist[4]);
++        std::fprintf(f, "page_stops=%llu issued=%llu\n", page_stops, issued);
++        std::fclose(f);
++      }
++    }
++  }
++};
++fdp_report g_report;
++} // namespace
++
++void fdp_ip_stride::prefetcher_initialize()
++{
++  if (const char* v = std::getenv("FDP_LEVEL")) {
++    const int x = std::atoi(v);
++    if (x >= 1 && x <= NUM_LEVELS) {
++      fixed_level = x - 1;
++      level = fixed_level;
++    }
++  }
++  if (const char* v = std::getenv("FDP_BASE")) {
++    const int x = std::atoi(v);
++    if (x >= 1 && x <= NUM_LEVELS && fixed_level < 0)
++      level = x - 1;
++  }
++  if (const char* v = std::getenv("FDP_ACCUP"))
++    acc_up = (std::atoi(v) != 0);
++  if (const char* v = std::getenv("FDP_TLATE"))
++    t_late = std::atof(v);
++  if (const char* v = std::getenv("FDP_AHIGH"))
++    a_high = std::atof(v);
++  if (const char* v = std::getenv("FDP_ALOW"))
++    a_low = std::atof(v);
++  if (const char* v = std::getenv("FDP_BW"))
++    bw_guard = (std::atoi(v) != 0);
++  if (const char* v = std::getenv("FDP_ACCDEC"))
++    acc_dec = (std::atoi(v) != 0);
++  if (const char* v = std::getenv("FDP_LEVELS")) {
++    int s[NUM_LEVELS], d[NUM_LEVELS];
++    if (std::sscanf(v, "%d:%d,%d:%d,%d:%d,%d:%d,%d:%d", &s[0], &d[0], &s[1], &d[1], &s[2], &d[2], &s[3], &d[3], &s[4], &d[4]) == 2 * NUM_LEVELS) {
++      for (int i = 0; i < NUM_LEVELS; ++i) {
++        level_start[i] = std::max(s[i], 1);
++        level_degree[i] = std::max(d[i], 1);
++      }
++    }
++  }
++}
++
++void fdp_ip_stride::end_interval(uint64_t d_useful, uint64_t d_sent, uint64_t d_late)
++{
++  s_useful = 0.5 * s_useful + 0.5 * static_cast<double>(d_useful);
++  s_sent = 0.5 * s_sent + 0.5 * static_cast<double>(d_sent);
++  s_late = 0.5 * s_late + 0.5 * static_cast<double>(d_late);
++
++  const double occ = (occ_cycles > 0) ? occ_sum / static_cast<double>(occ_cycles) : 0.0;
++  occ_sum = 0;
++  occ_cycles = 0;
++
++  ++g_report.intervals;
++  ++g_report.hist[level];
++  if (fixed_level >= 0 || s_sent <= 0)
++    return;
++
++  const double acc = s_useful / s_sent;
++  const double lateness = (s_useful > 0) ? s_late / s_useful : 0.0;
++  const bool acc_low = (acc < a_low);
++  const bool is_late = (lateness > t_late);
++
++  int delta = 0;
++  if (!acc_low && is_late)
++    delta = +1; // FDP cases 1, 5: accurate/medium and late -> more aggressive
++  else if (acc_up && !acc_low && acc >= a_high)
++    delta = +1; // accuracy-driven increase (our addition)
++  else if (acc_low && (is_late || acc_dec))
++    delta = -1; // FDP case 9: inaccurate and late -> less aggressive
++  // not late: no change (cases 3, 7, 11)
++
++  if (delta > 0 && bw_guard && occ > bw_high)
++    delta = 0; // bandwidth guard: no increase under high MSHR pressure
++
++  const int next = std::clamp(level + delta, 0, NUM_LEVELS - 1);
++  if (next > level)
++    ++g_report.up;
++  else if (next < level)
++    ++g_report.down;
++  level = next;
++}
++
++void fdp_ip_stride::feedback()
++{
++  const auto& st = intern_->sim_stats;
++  const uint64_t u = st.pf_useful, f = st.pf_fill, l = st.pf_late;
++  if (u < last_useful || f < last_fill || l < last_late) { // counters were reset at a phase change
++    last_useful = u;
++    last_fill = f;
++    last_late = l;
++    return;
++  }
++  const uint64_t d_sent = (f - last_fill) + (l - last_late);
++  if (d_sent < INTERVAL)
++    return;
++  end_interval(u - last_useful, d_sent, l - last_late);
++  last_useful = u;
++  last_fill = f;
++  last_late = l;
++}
++
++uint32_t fdp_ip_stride::prefetcher_cache_operate(champsim::address addr, champsim::address ip, uint8_t cache_hit, bool useful_prefetch, access_type type,
++                                                 uint32_t metadata_in)
++{
++  champsim::block_number cl_addr{addr};
++  champsim::block_number::difference_type stride = 0;
++
++  auto found = table.check_hit({ip, cl_addr, stride});
++
++  if (found.has_value()) {
++    stride = champsim::offset(found->last_cl_addr, cl_addr);
++
++    // same trigger as ip_stride: the same non-zero stride twice in a row
++    if (stride != 0 && stride == found->last_stride)
++      active_lookahead = lookahead_entry{champsim::address{cl_addr}, champsim::address{cl_addr}, stride, level_start[level], level_degree[level]};
++  }
++
++  table.fill({ip, cl_addr, stride});
++
++  feedback();
++  return metadata_in;
++}
++
++void fdp_ip_stride::prefetcher_cycle_operate()
++{
++  occ_sum += intern_->get_mshr_occupancy_ratio();
++  ++occ_cycles;
++
++  if (active_lookahead.has_value()) {
++    auto& la = *active_lookahead;
++    assert(la.degree > 0);
++
++    auto step = champsim::block_number{la.address} + la.stride;
++    for (int i = 1; i < la.skip; ++i)
++      step = step + la.stride;
++    champsim::address pf_address{step};
++
++    // stop if the prefetch would leave the page of the triggering access (physical addresses)
++    if (!(intern_->virtual_prefetch || champsim::page_number{pf_address} == champsim::page_number{la.origin}))
++      ++g_report.page_stops;
++    if (intern_->virtual_prefetch || champsim::page_number{pf_address} == champsim::page_number{la.origin}) {
++      const bool mshr_under_light_load = intern_->get_mshr_occupancy_ratio() < 0.5;
++      const bool success = prefetch_line(pf_address, mshr_under_light_load, 0);
++      if (success) {
++        la.address = pf_address;
++        ++g_report.issued;
++        la.skip = 1;
++        --la.degree;
++      }
++      // if it failed, retry next cycle
++      if (la.degree == 0)
++        active_lookahead.reset();
++    } else {
++      active_lookahead.reset();
++    }
++  }
++}
++
++uint32_t fdp_ip_stride::prefetcher_cache_fill(champsim::address addr, long set, long way, uint8_t prefetch, champsim::address evicted_addr, uint32_t metadata_in)
++{
++  return metadata_in;
++}
+diff --git a/prefetcher/fdp_ip_stride/fdp_ip_stride.h b/prefetcher/fdp_ip_stride/fdp_ip_stride.h
+new file mode 100644
+index 0000000..4c6c5e9
+--- /dev/null
++++ b/prefetcher/fdp_ip_stride/fdp_ip_stride.h
+@@ -0,0 +1,77 @@
++#ifndef FDP_IP_STRIDE_H
++#define FDP_IP_STRIDE_H
++
++#include <cstdint>
++#include <optional>
++
++#include "address.h"
++#include "champsim.h"
++#include "modules.h"
++#include "msl/lru_table.h"
++
++// ip_stride with feedback-directed aggressiveness (Project 3). Table, trigger and page rule are unchanged.
++struct fdp_ip_stride : public champsim::modules::prefetcher {
++  struct tracker_entry {
++    champsim::address ip{};
++    champsim::block_number last_cl_addr{};
++    champsim::block_number::difference_type last_stride{};
++
++    auto index() const
++    {
++      using namespace champsim::data::data_literals;
++      return ip.slice_upper<2_b>();
++    }
++    auto tag() const
++    {
++      using namespace champsim::data::data_literals;
++      return ip.slice_upper<2_b>();
++    }
++  };
++
++  struct lookahead_entry {
++    champsim::address origin{};  // demand address that triggered the lookahead
++    champsim::address address{}; // last prefetched address (origin before the first prefetch)
++    champsim::address::difference_type stride{};
++    int skip = 1; // strides to advance for the next prefetch (start distance for the first one)
++    int degree = 0;
++  };
++
++  constexpr static std::size_t TRACKER_SETS = 256;
++  constexpr static std::size_t TRACKER_WAYS = 4;
++
++  // aggressiveness levels {start distance in strides, degree}; index 2 equals the original ip_stride (1, 3)
++  constexpr static int NUM_LEVELS = 5;
++  int level_start[NUM_LEVELS] = {1, 1, 1, 1, 1}; // override with env FDP_LEVELS (s:d,s:d,s:d,s:d,s:d)
++  int level_degree[NUM_LEVELS] = {1, 2, 3, 5, 8};
++  bool acc_up = false; // accurate (>= A_high) raises the level even when not late (our addition)
++  bool acc_dec = false; // low accuracy lowers the level even when prefetches are not late
++  constexpr static int BASE_LEVEL = 2;
++  constexpr static uint64_t INTERVAL = 1024; // sent prefetches (fills + late) per sampling interval
++
++  int level = BASE_LEVEL;
++  int fixed_level = -1; // >= 0: level locked (testing / ablation)
++  double a_high = 0.75, a_low = 0.40, t_late = 0.01, bw_high = 0.75;
++  bool bw_guard = false;
++
++  uint64_t last_useful = 0, last_fill = 0, last_late = 0;
++  double s_useful = 0, s_sent = 0, s_late = 0; // smoothed interval counters
++  double occ_sum = 0;
++  uint64_t occ_cycles = 0;
++
++  std::optional<lookahead_entry> active_lookahead;
++  champsim::msl::lru_table<tracker_entry> table{TRACKER_SETS, TRACKER_WAYS};
++
++  void feedback();
++  void end_interval(uint64_t d_useful, uint64_t d_sent, uint64_t d_late);
++
++public:
++  using champsim::modules::prefetcher::prefetcher;
++
++  void prefetcher_initialize();
++  uint32_t prefetcher_cache_operate(champsim::address addr, champsim::address ip, uint8_t cache_hit, bool useful_prefetch, access_type type,
++                                    uint32_t metadata_in);
++  uint32_t prefetcher_cache_fill(champsim::address addr, long set, long way, uint8_t prefetch, champsim::address evicted_addr, uint32_t metadata_in);
++  void prefetcher_cycle_operate();
++};
++
++#endif
+diff --git a/src/cache.cc b/src/cache.cc
+index 976d0c4..7d079ca 100644
+--- a/src/cache.cc
++++ b/src/cache.cc
+@@ -355,6 +355,7 @@ bool CACHE::handle_miss(const tag_lookup_type& handle_pkt)
+       // Mark the prefetch as useful
+       if (mshr_entry->prefetch_from_this) {
+         ++sim_stats.pf_useful;
++        ++sim_stats.pf_late;
+       }
+     }
+ 
+@@ -892,6 +893,7 @@ void CACHE::end_phase(unsigned finished_cpu)
+   roi_stats.pf_useful = sim_stats.pf_useful;
+   roi_stats.pf_useless = sim_stats.pf_useless;
+   roi_stats.pf_fill = sim_stats.pf_fill;
++  roi_stats.pf_late = sim_stats.pf_late;
+ 
+   for (auto* ul : upper_levels) {
+     ul->roi_stats.RQ_ACCESS = ul->sim_stats.RQ_ACCESS;
+diff --git a/src/json_printer.cc b/src/json_printer.cc
+index 389df34..a3812ab 100644
+--- a/src/json_printer.cc
++++ b/src/json_printer.cc
+@@ -51,6 +51,8 @@ void to_json(nlohmann::json& j, const CACHE::stats_type& stats)
+   statsmap.emplace("prefetch issued", stats.pf_issued);
+   statsmap.emplace("useful prefetch", stats.pf_useful);
+   statsmap.emplace("useless prefetch", stats.pf_useless);
++  statsmap.emplace("prefetch fill", stats.pf_fill);
++  statsmap.emplace("prefetch late", stats.pf_late);
+ 
+   uint64_t total_downstream_demands = stats.mshr_return.total();
+   for (std::size_t cpu = 0; cpu < NUM_CPUS; ++cpu)

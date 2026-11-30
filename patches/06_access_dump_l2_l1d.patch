@@ -1,0 +1,61 @@
+diff --git a/prefetcher/no/no.cc b/prefetcher/no/no.cc
+index 74874be..376efb8 100644
+--- a/prefetcher/no/no.cc
++++ b/prefetcher/no/no.cc
+@@ -1,9 +1,55 @@
+ #include "no.h"
+ 
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++
++#include "cache.h"
++
++namespace
++{
++// Project 3: dump of L2 demand accesses.
++// Active only if the environment variable L2_DUMP names an output file; otherwise this does nothing.
++// L2_DUMP_MAX (optional) bounds the number of records (default 2,000,000).
++struct l2_dump_state {
++  std::FILE* f = nullptr;
++  unsigned long long count = 0;
++  unsigned long long max = 2000000ULL;
++  std::string cache = "cpu0_L2C"; // cache whose demand loads are logged (env L2_DUMP_CACHE)
++
++  l2_dump_state()
++  {
++    if (const char* path = std::getenv("L2_DUMP")) {
++      f = std::fopen(path, "w");
++      if (const char* c = std::getenv("L2_DUMP_CACHE"))
++        cache = c;
++      if (const char* m = std::getenv("L2_DUMP_MAX"))
++        max = std::strtoull(m, nullptr, 10);
++      if (f)
++        std::fprintf(f, "# seq pc line type hit\n");
++    }
++  }
++  ~l2_dump_state()
++  {
++    if (f)
++      std::fclose(f);
++  }
++};
++
++l2_dump_state l2_dump;
++} // namespace
++
+ uint32_t no::prefetcher_cache_operate(champsim::address addr, champsim::address ip, uint8_t cache_hit, bool useful_prefetch, access_type type,
+                                       uint32_t metadata_in)
+ {
+-  // assert(addr == ip); // Invariant for instruction prefetchers
++  // Record only L2 demand accesses (loads and RFOs) in the measured phase, up to the bound.
++  if (l2_dump.f != nullptr && l2_dump.count < l2_dump.max && !intern_->warmup && intern_->NAME == l2_dump.cache
++      && (type == access_type::LOAD || type == access_type::RFO)) {
++    const auto line = addr.to<uint64_t>() >> 6; // 64-byte cache lines
++    std::fprintf(l2_dump.f, "%llu %llx %llx %c %d\n", l2_dump.count, static_cast<unsigned long long>(ip.to<uint64_t>()), static_cast<unsigned long long>(line),
++                 type == access_type::LOAD ? 'L' : 'R', cache_hit ? 1 : 0);
++    ++l2_dump.count;
++  }
+   return metadata_in;
+ }
+ 
