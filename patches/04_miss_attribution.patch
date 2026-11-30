@@ -1,0 +1,218 @@
+diff --git a/src/cache.cc b/src/cache.cc
+index 976d0c4..5ca346c 100644
+--- a/src/cache.cc
++++ b/src/cache.cc
+@@ -92,6 +92,111 @@ auto CACHE::operator=(CACHE&& other) -> CACHE&
+   return *this;
+ }
+ 
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++#include <unordered_map>
++
++// ---- Project 3 miss-attribution instrumentation (inactive unless env ATTR_OUT is set) ----
++namespace attr_detail
++{
++enum : uint8_t { ST_NONE = 0, ST_SEEN, ST_PF_FILL, ST_PF_NOFILL, ST_PF_DROPPED, ST_PF_FILLED, ST_USED, ST_EVICTED, ST_PF_REDUNDANT };
++enum { C_TOTAL = 0, C_MERGED_DEMAND, C_LATE, C_COLD, C_EVICTED, C_DROPPED, C_LOWER_ONLY, C_ISSUED_NOT_EFFECTIVE, C_NOT_PREDICTED, C_FILLED_THEN_GONE, C_USED_THEN_MISSED, C_COUNT };
++const char* const names[C_COUNT] = {"total", "merged_demand", "late", "cold", "evicted_unused", "dropped", "lower_level_only", "issued_not_effective", "not_predicted", "redundant_then_missed", "used_then_missed"};
++
++struct per_cache {
++  std::string name;
++  std::unordered_map<uint64_t, uint8_t> state;
++  uint64_t cnt[C_COUNT] = {};
++};
++
++struct global_state {
++  bool on = false;
++  std::string path;
++  std::unordered_map<const void*, per_cache*> caches;
++  global_state()
++  {
++    if (const char* p = std::getenv("ATTR_OUT")) {
++      on = true;
++      path = p;
++    }
++  }
++  ~global_state()
++  {
++    if (!on)
++      return;
++    if (std::FILE* f = std::fopen(path.c_str(), "w")) {
++      for (auto& kv : caches) {
++        if (kv.second == nullptr)
++          continue;
++        std::fprintf(f, "%s", kv.second->name.c_str());
++        for (int i = 0; i < C_COUNT; ++i)
++          std::fprintf(f, " %s=%llu", names[i], static_cast<unsigned long long>(kv.second->cnt[i]));
++        std::fprintf(f, "\n");
++      }
++      std::fclose(f);
++    }
++  }
++};
++
++inline global_state& g()
++{
++  static global_state x;
++  return x;
++}
++
++inline per_cache* get(const void* c, const std::string& name)
++{
++  auto& gs = g();
++  if (!gs.on)
++    return nullptr;
++  auto it = gs.caches.find(c);
++  if (it != gs.caches.end())
++    return it->second;
++  per_cache* p = nullptr;
++  if (name == "cpu0_L1D" || name == "cpu0_L2C") {
++    p = new per_cache{};
++    p->name = name;
++  }
++  gs.caches.emplace(c, p);
++  return p;
++}
++
++inline uint64_t line_of(champsim::address a) { return a.to<uint64_t>() >> 6; }
++inline void set(per_cache* p, uint64_t line, uint8_t s) { p->state[line] = s; }
++inline void touch(per_cache* p, uint64_t line) { p->state.try_emplace(line, static_cast<uint8_t>(ST_SEEN)); }
++
++inline void classify(per_cache* p, uint64_t line, bool late, bool merged, bool counting)
++{
++  auto it = p->state.find(line);
++  const uint8_t s = (it == p->state.end()) ? static_cast<uint8_t>(ST_NONE) : it->second;
++  if (counting) {
++    int c = C_NOT_PREDICTED;
++    if (late)
++      c = C_LATE;
++    else if (merged)
++      c = C_MERGED_DEMAND;
++    else if (s == ST_NONE)
++      c = C_COLD;
++    else if (s == ST_EVICTED)
++      c = C_EVICTED;
++    else if (s == ST_PF_DROPPED)
++      c = C_DROPPED;
++    else if (s == ST_PF_NOFILL)
++      c = C_LOWER_ONLY;
++    else if (s == ST_PF_FILL)
++      c = C_ISSUED_NOT_EFFECTIVE;
++    else if (s == ST_PF_REDUNDANT)
++      c = C_FILLED_THEN_GONE;
++    else if (s == ST_USED)
++      c = C_USED_THEN_MISSED;
++    ++p->cnt[C_TOTAL];
++    ++p->cnt[c];
++  }
++  p->state[line] = ST_SEEN;
++}
++} // namespace attr_detail
++
+ CACHE::tag_lookup_type::tag_lookup_type(const request_type& req, bool local_pref, bool skip)
+     : address(req.address), v_address(req.v_address), data(req.data), ip(req.ip), instr_id(req.instr_id), pf_metadata(req.pf_metadata), cpu(req.cpu),
+       type(req.type), prefetch_from_this(local_pref), skip_fill(skip), is_translated(req.is_translated), is_instr(req.is_instr),
+@@ -228,11 +333,17 @@ bool CACHE::handle_fill(const mshr_type& fill_mshr)
+   if (way != set_end) {
+     if (way->valid && way->prefetch) {
+       ++sim_stats.pf_useless;
++      if (auto* ap = attr_detail::get(this, NAME))
++        attr_detail::set(ap, attr_detail::line_of(evicting_address), attr_detail::ST_EVICTED);
+     }
+ 
+     if (fill_mshr.type == access_type::PREFETCH) {
+       ++sim_stats.pf_fill;
+     }
++    if (fill_mshr.prefetch_from_this) {
++      if (auto* ap = attr_detail::get(this, NAME))
++        attr_detail::set(ap, attr_detail::line_of(module_address(fill_mshr)), attr_detail::ST_PF_FILLED);
++    }
+   }
+ 
+   uint32_t metadata_thru = fill_mshr.data_promise->pf_metadata;
+@@ -295,11 +406,17 @@ bool CACHE::try_hit(const tag_lookup_type& handle_pkt)
+     }
+ 
+     way->dirty |= (handle_pkt.type == access_type::WRITE);
++    if (handle_pkt.type == access_type::PREFETCH && handle_pkt.prefetch_from_this) { // own prefetch found the line already cached
++        if (auto* ap = attr_detail::get(this, NAME))
++        attr_detail::set(ap, attr_detail::line_of(module_address(handle_pkt)), attr_detail::ST_PF_REDUNDANT);
++    }
+ 
+     // update prefetch stats and reset prefetch bit
+     if (useful_prefetch) {
+       ++sim_stats.pf_useful;
+       way->prefetch = false;
++      if (auto* ap = attr_detail::get(this, NAME))
++        attr_detail::set(ap, attr_detail::line_of(module_address(handle_pkt)), attr_detail::ST_USED);
+     }
+   }
+ 
+@@ -348,6 +465,8 @@ bool CACHE::handle_miss(const tag_lookup_type& handle_pkt)
+   // check mshr
+   auto mshr_entry = std::find_if(std::begin(MSHR), std::end(MSHR), matches_address(handle_pkt.address));
+   bool mshr_full = (MSHR.size() == MSHR_SIZE);
++  bool attr_late = false;
++  bool attr_merged = false;
+ 
+   if (mshr_entry != MSHR.end()) // miss already inflight
+   {
+@@ -358,6 +477,13 @@ bool CACHE::handle_miss(const tag_lookup_type& handle_pkt)
+       }
+     }
+ 
++    attr_merged = true;
++    if (handle_pkt.type == access_type::PREFETCH && handle_pkt.prefetch_from_this) { // own prefetch merged into a miss already in flight
++        if (auto* ap = attr_detail::get(this, NAME))
++        attr_detail::set(ap, attr_detail::line_of(module_address(handle_pkt)), attr_detail::ST_PF_REDUNDANT);
++    }
++    attr_late = (mshr_entry->type == access_type::PREFETCH && handle_pkt.type != access_type::PREFETCH && mshr_entry->prefetch_from_this);
++
+     // COLLECT STATS
+     sim_stats.mshr_merge.increment(std::pair{to_allocate.type, to_allocate.cpu});
+ 
+@@ -382,6 +508,14 @@ bool CACHE::handle_miss(const tag_lookup_type& handle_pkt)
+ 
+   sim_stats.misses.increment(std::pair{handle_pkt.type, handle_pkt.cpu});
+ 
++  if (auto* ap = attr_detail::get(this, NAME)) {
++    const auto ln = attr_detail::line_of(module_address(handle_pkt));
++    if (handle_pkt.type == access_type::LOAD || handle_pkt.type == access_type::RFO)
++      attr_detail::classify(ap, ln, attr_late, attr_merged, !warmup);
++    else
++      attr_detail::touch(ap, ln);
++  }
++
+   return true;
+ }
+ 
+@@ -397,6 +531,9 @@ bool CACHE::handle_write(const tag_lookup_type& handle_pkt)
+   to_allocate.data_promise.ready_at(current_time + (warmup ? champsim::chrono::clock::duration{} : FILL_LATENCY));
+   inflight_writes.push_back(to_allocate);
+ 
++  if (auto* ap = attr_detail::get(this, NAME))
++    attr_detail::touch(ap, attr_detail::line_of(module_address(handle_pkt)));
++
+   sim_stats.misses.increment(std::pair{handle_pkt.type, handle_pkt.cpu});
+ 
+   return true;
+@@ -592,6 +729,8 @@ bool CACHE::prefetch_line(champsim::address pf_addr, bool fill_this_level, uint3
+   ++sim_stats.pf_requested;
+ 
+   if (std::size(internal_PQ) >= PQ_SIZE) {
++    if (auto* ap = attr_detail::get(this, NAME))
++      attr_detail::set(ap, attr_detail::line_of(pf_addr), attr_detail::ST_PF_DROPPED);
+     return false;
+   }
+ 
+@@ -605,6 +744,8 @@ bool CACHE::prefetch_line(champsim::address pf_addr, bool fill_this_level, uint3
+ 
+   internal_PQ.emplace_back(pf_packet, true, !fill_this_level);
+   ++sim_stats.pf_issued;
++  if (auto* ap = attr_detail::get(this, NAME))
++    attr_detail::set(ap, attr_detail::line_of(pf_addr), fill_this_level ? attr_detail::ST_PF_FILL : attr_detail::ST_PF_NOFILL);
+ 
+   return true;
+ }
