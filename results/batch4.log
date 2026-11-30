@@ -1,0 +1,1 @@
+/home/nisch/prefetch_project/scripts/run_one.sh: line 8: 80565 Aborted                    $HOME/prefetch_project/ChampSim/bin/1C.fullBW.$cfg -w 50000000 -i 100000000 --json "$out/$cfg.json" "$trace" > "$out/$cfg.txt" 2>&1

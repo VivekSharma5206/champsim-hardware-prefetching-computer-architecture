@@ -1,0 +1,2 @@
+environment: line 1:   890 Segmentation fault         ATTR_OUT="$out/$cfg.attr.txt" $R/ChampSim_attr/bin/1C.fullBW.$cfg -w 50000000 -i 100000000 --hide-heartbeat --json "$out/$cfg.json.tmp" "$trace" > /dev/null 2>&1
+environment: line 1:  1201 Segmentation fault         ATTR_OUT="$out/$cfg.attr.txt" $R/ChampSim_attr/bin/1C.fullBW.$cfg -w 50000000 -i 100000000 --hide-heartbeat --json "$out/$cfg.json.tmp" "$trace" > /dev/null 2>&1

@@ -1,0 +1,2 @@
+cpu0_L2C total=910885 merged_demand=0 late=0 cold=84207 evicted_unused=0 dropped=0 lower_level_only=0 issued_not_effective=0 not_predicted=826678 filled_then_gone=0 used_then_missed=0
+cpu0_L1D total=1923430 merged_demand=369709 late=27263 cold=47550 evicted_unused=83466 dropped=15030 lower_level_only=0 issued_not_effective=122352 not_predicted=1190799 filled_then_gone=0 used_then_missed=67261

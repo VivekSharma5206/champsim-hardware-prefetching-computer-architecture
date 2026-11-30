@@ -1,0 +1,110 @@
+
+=== 603.bwaves_s-891B: 1558855 records, 1461095 windows of 4 deltas, 8 distinct, recurrence 100.0%, top-1 100.0%, top-5 100.0%
+    shuffled control: 32 distinct (actual 8), top-5 share 100.0% (actual 100.0%)
+   #1  +1 +1 +1 +1                1460763  (100.0%)
+   #2  +2 +1 +1 +1                     94  (0.0%)
+   #3  -2 +1 +2 +1                     90  (0.0%)
+   #4  +1 +2 +1 +1                     90  (0.0%)
+   #5  +1 -2 +3 +1                     18  (0.0%)
+   PC   4033c0: 1558503 misses (100.0% of all), top delta 1, share 98.4%, trigger 96.9%
+
+=== 605.mcf_s-1554B: 2000000 records, 1993717 windows of 4 deltas, 36209 distinct, recurrence 98.2%, top-1 13.8%, top-5 22.2%
+    shuffled control: 281371 distinct (actual 36209), top-5 share 16.7% (actual 22.2%)
+   #1  -1 -1 -1 -1                 275030  (13.8%)
+   #2  -2 -2 -1 -2                  43156  (2.2%)
+   #3  -1 -2 -2 -1                  42466  (2.1%)
+   #4  -1 -2 -1 -2                  41941  (2.1%)
+   #5  -2 -1 -2 -1                  40913  (2.1%)
+   PC   402dc3: 451678 misses (29.3% of all), top delta -3, share 58.3%, trigger 22.1%
+   PC   402dfb: 375489 misses (24.4% of all), top delta -2, share 48.4%, trigger 16.9%
+   PC   402dcb: 336878 misses (21.9% of all), top delta -3, share 26.7%, trigger 2.0%
+
+=== 619.lbm_s-4268B: 1189791 records, 1115418 windows of 4 deltas, 611 distinct, recurrence 99.9%, top-1 19.0%, top-5 91.8%
+    shuffled control: 3825 distinct (actual 611), top-5 share 0.9% (actual 91.8%)
+   #1  -1 +4 -2 +1                 211515  (19.0%)
+   #2  -2 +1 +3 -1                 209783  (18.8%)
+   #3  +4 -2 +1 +3                 203688  (18.3%)
+   #4  +3 -1 +4 -2                 202707  (18.2%)
+   #5  +1 +3 -1 +4                 196264  (17.6%)
+   PC   401cb0: 475699 misses (40.0% of all), top delta 2, share 48.2%, trigger 0.0%
+   PC   401e67: 145305 misses (12.2% of all), top delta 5, share 76.4%, trigger 57.4%
+   PC   401e33: 144898 misses (12.2% of all), top delta 5, share 76.2%, trigger 57.3%
+
+=== 620.omnetpp_s-141B: 1688949 records, 1156922 windows of 4 deltas, 305320 distinct, recurrence 73.6%, top-1 1.3%, top-5 4.9%
+    shuffled control: 533642 distinct (actual 305320), top-5 share 1.8% (actual 4.9%)
+   #1  +1 -1 +1 -1                  15018  (1.3%)
+   #2  -1 +2 -1 -1                  11120  (1.0%)
+   #3  +1 +1 +1 +1                  10398  (0.9%)
+   #4  -1 +1 -1 +1                  10245  (0.9%)
+   #5  +2 -1 -1 +2                   9369  (0.8%)
+   PC   5432c8: 44207 misses (4.7% of all), top delta 8, share 14.9%, trigger 0.0%
+   PC   55bb13: 44101 misses (4.7% of all), top delta -42, share 0.0%, trigger 0.0%
+   PC   4e9fc1: 43414 misses (4.6% of all), top delta 3, share 27.2%, trigger 0.0%
+
+=== 623.xalancbmk_s-165B: 1901656 records, 1897720 windows of 4 deltas, 553 distinct, recurrence 100.0%, top-1 25.6%, top-5 61.8%
+    shuffled control: 6411 distinct (actual 553), top-5 share 44.4% (actual 61.8%)
+   #1  +1 +1 +1 +1                 485659  (25.6%)
+   #2  +1 +1 +1 +2                 213681  (11.3%)
+   #3  +2 +1 +1 +1                 205354  (10.8%)
+   #4  +2 -1 +2 +1                 134135  (7.1%)
+   #5  -1 +2 +1 +1                 133844  (7.1%)
+   PC   59cde2: 207704 misses (17.0% of all), top delta 6, share 67.5%, trigger 40.1%
+   PC   59cdbf: 207549 misses (17.0% of all), top delta 6, share 67.5%, trigger 40.1%
+   PC   59d4d1: 153837 misses (12.6% of all), top delta 6, share 59.9%, trigger 26.7%
+
+=== 649.fotonik3d_s-1176B: 1321843 records, 1264373 windows of 4 deltas, 123 distinct, recurrence 100.0%, top-1 97.3%, top-5 99.4%
+    shuffled control: 1794 distinct (actual 123), top-5 share 99.2% (actual 99.4%)
+   #1  +1 +1 +1 +1                1230623  (97.3%)
+   #2  +1 +1 +1 -63                  6543  (0.5%)
+   #3  +1 +1 -63 +1                  6543  (0.5%)
+   #4  +1 -63 +1 +1                  6543  (0.5%)
+   #5  -63 +1 +1 +1                  6543  (0.5%)
+   PC   405cb2: 248818 misses (28.4% of all), top delta 1, share 60.3%, trigger 49.5%
+   PC   405df2: 246847 misses (28.1% of all), top delta 1, share 59.8%, trigger 49.2%
+   PC   405dec: 148074 misses (16.9% of all), top delta 1, share 41.7%, trigger 28.5%
+
+=== ligra_BFSCC: 1393828 records, 1348801 windows of 4 deltas, 16292 distinct, recurrence 98.8%, top-1 61.6%, top-5 87.9%
+    shuffled control: 17942 distinct (actual 16292), top-5 share 52.1% (actual 87.9%)
+   #1  +1 +1 +1 +1                 830556  (61.6%)
+   #2  -1 -1 -1 -1                 317957  (23.6%)
+   #3  +2 +1 +1 +1                  12884  (1.0%)
+   #4  +1 +1 +1 +2                  12162  (0.9%)
+   #5  -1 +2 +1 +1                  11909  (0.9%)
+   PC 555555565a40: 467187 misses (49.8% of all), top delta 1, share 97.7%, trigger 95.9%
+   PC 5555555657f2: 326012 misses (34.8% of all), top delta 1, share 87.1%, trigger 80.8%
+   PC 555555565dd3: 122179 misses (13.0% of all), top delta 1, share 89.2%, trigger 83.4%
+
+=== ligra_PageRankDelta: 1402998 records, 1357983 windows of 4 deltas, 16305 distinct, recurrence 98.8%, top-1 61.8%, top-5 87.9%
+    shuffled control: 18194 distinct (actual 16305), top-5 share 52.4% (actual 87.9%)
+   #1  +1 +1 +1 +1                 839602  (61.8%)
+   #2  -1 -1 -1 -1                 315904  (23.3%)
+   #3  +2 +1 +1 +1                  13206  (1.0%)
+   #4  +1 +1 +1 +2                  12417  (0.9%)
+   #5  -1 +2 +1 +1                  12206  (0.9%)
+   PC 555555568110: 466290 misses (49.3% of all), top delta 1, share 97.8%, trigger 96.0%
+   PC 555555567ec2: 456933 misses (48.3% of all), top delta 1, share 87.6%, trigger 81.5%
+   PC 555555567ee7: 7298 misses (0.8% of all), top delta 8, share 1.9%, trigger 0.3%
+
+=== ligra_Triangle: 2000000 records, 1957477 windows of 4 deltas, 1504514 distinct, recurrence 23.1%, top-1 20.5%, top-5 20.5%
+    shuffled control: 1528508 distinct (actual 1504514), top-5 share 20.3% (actual 20.5%)
+   #1  +1 +1 +1 +1                 401049  (20.5%)
+   #2  +2 +1 +1 +1                     97  (0.0%)
+   #3  +1 +1 +1 +2                     92  (0.0%)
+   #4  +3 +1 +1 +1                     73  (0.0%)
+   #5  +1 +1 +1 -4                     72  (0.0%)
+   PC 55555555c4ed: 253543 misses (37.4% of all), top delta 1, share 1.4%, trigger 0.1%
+   PC 55555555c4e6: 249122 misses (36.7% of all), top delta 1, share 98.4%, trigger 96.8%
+   PC 55555555c346: 175704 misses (25.9% of all), top delta 1, share 98.4%, trigger 96.8%
+
+=== llama2.c-stories110M.1: 2000000 records, 1875029 windows of 4 deltas, 193 distinct, recurrence 100.0%, top-1 99.9%, top-5 100.0%
+    shuffled control: 523 distinct (actual 193), top-5 share 99.9% (actual 100.0%)
+   #1  +1 +1 +1 +1                1874045  (99.9%)
+   #2  +2 +1 +1 +1                     50  (0.0%)
+   #3  -1 +2 +1 +1                     38  (0.0%)
+   #4  +1 +1 +1 +2                     26  (0.0%)
+   #5  +1 +1 +1 -63                    23  (0.0%)
+   PC 55c6144e0da5: 491525 misses (24.6% of all), top delta 1, share 98.4%, trigger 96.9%
+   PC 55c6144e0ef5: 410337 misses (20.5% of all), top delta 1, share 98.4%, trigger 96.9%
+   PC 55c6144e1224: 393220 misses (19.7% of all), top delta 1, share 98.4%, trigger 96.9%
+
+wrote per_pc.csv, sequences.csv, extra_summary.csv to /home/nisch/prefetch_project/results
